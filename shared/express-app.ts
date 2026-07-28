@@ -4,7 +4,7 @@ import express from "express";
 import { GIT_COMMIT } from "./current-commit";
 import { logger } from "./logger";
 import cors from "./middleware/cors";
-import { printRoutes } from "./print-routes";
+import { collectRoutes, isRegisteredRoute, printRoutes } from "./print-routes";
 import type { RouteModule } from "./types";
 
 /**
@@ -37,18 +37,33 @@ export function createBaseApp(options: BaseAppOptions = {}): BaseApp {
   app.use(cors);
   app.use(express.json());
 
-  for (const { prefix, router } of routes) {
-    if (prefix) {
-      app.use(prefix, router);
-    } else {
-      app.use(router);
-    }
-  }
+  // Collected on the first request rather than here: the route modules below are
+  // mounted after this middleware, and each app adds more of its own (`/health`,
+  // central's `/stats`) after `createBaseApp` returns. Walking the stack at setup
+  // time would see an incomplete route table. By the time a request arrives every
+  // route is registered, and the result is cached for subsequent requests.
+  let knownRoutePaths: string[] | null = null;
+  const isKnownRoute = (path: string): boolean => {
+    knownRoutePaths ??= Array.from(collectRoutes(app, routes).keys());
+    return isRegisteredRoute(path, knownRoutePaths);
+  };
 
-  // Request logging.
+  // Request logging. Registered BEFORE the routes: a route that ends the request
+  // never calls the next middleware, so logging afterwards would only ever see
+  // requests that matched nothing. `res.on("finish")` still fires after the
+  // response is sent, so the status/duration recorded here are the final ones.
   app.use((req, res, next) => {
     const start = Date.now();
     res.on("finish", () => {
+      // A public server is scanned around the clock for `/.env`, `/wp-config.php`,
+      // `/.ssh/id_rsa` and friends; logging every probe buries real errors. Drop
+      // 404s only when the path matches no registered route at all. A 404 ON a
+      // real route (a missing host id, say) is a genuine signal and still logs,
+      // as does a legitimate client hitting a renamed-but-known endpoint.
+      if (res.statusCode === 404 && !isKnownRoute(req.path)) {
+        return;
+      }
+
       const logMsg = JSON.stringify({
         method: req.method,
         url: req.originalUrl,
@@ -65,6 +80,14 @@ export function createBaseApp(options: BaseAppOptions = {}): BaseApp {
     });
     next();
   });
+
+  for (const { prefix, router } of routes) {
+    if (prefix) {
+      app.use(prefix, router);
+    } else {
+      app.use(router);
+    }
+  }
 
   app.get("/", (_req, res) => {
     res.json({

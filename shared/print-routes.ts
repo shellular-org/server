@@ -12,22 +12,55 @@ function joinPaths(prefix: string, path: string): string {
   return `${prefix}${path}`;
 }
 
+function splitSegments(path: string): string[] {
+  return path.split("/").filter(Boolean);
+}
+
 /**
- * Function to print all registered routes in a pretty format.
- * @param app - The Express application instance.
- * @param routes - The route modules mounted on the app. Explicitly Needed because prefix info is not available against a router.
+ * Does `requestPath` correspond to one of this app's registered `routePaths`?
+ *
+ * A plain set lookup isn't enough because routes carry params: `/auth/oauth/github/
+ * callback` must be recognised as the registered `/auth/oauth/:provider/callback`.
+ * So paths are compared segment by segment, with a `:param` segment matching any
+ * single segment.
+ *
+ * This only answers "is this a route we define?" — it is not a router and does not
+ * resolve which handler runs or whether the method matches.
  */
-export function printRoutes(
+export function isRegisteredRoute(
+  requestPath: string,
+  routePaths: readonly string[],
+): boolean {
+  const requestSegments = splitSegments(requestPath);
+
+  return routePaths.some((routePath) => {
+    const routeSegments = splitSegments(routePath);
+    if (routeSegments.length !== requestSegments.length) {
+      return false;
+    }
+
+    return routeSegments.every(
+      (segment, i) => segment.startsWith(":") || segment === requestSegments[i],
+    );
+  });
+}
+
+/**
+ * Walks the Express router stack and returns every registered route path mapped
+ * to the HTTP methods it accepts. Shared by `printRoutes` (startup banner) and
+ * the request logger (deciding whether a 404 hit a real route or a scanner path).
+ *
+ * @param app - The Express application instance.
+ * @param routes - The route modules mounted on the app. Explicitly needed because prefix info is not available against a router.
+ */
+export function collectRoutes(
   app: ReturnType<typeof express>,
   routes: readonly RouteModule[] = [],
-): void {
+): Map<string, string[]> {
   const prefixByRouter = new Map<unknown, string>();
   for (const { router, prefix } of routes) {
     prefixByRouter.set(router, prefix);
   }
-
-  logger.info("Registered Routes:");
-  logger.info("─".repeat(60));
 
   const routeMap = new Map<string, string[]>();
 
@@ -80,9 +113,24 @@ export function printRoutes(
     routeMap.set(path, uniqueMethods);
   }
 
+  return routeMap;
+}
+
+/**
+ * Function to print all registered routes in a pretty format.
+ * @param app - The Express application instance.
+ * @param routes - The route modules mounted on the app. Explicitly Needed because prefix info is not available against a router.
+ */
+export function printRoutes(
+  app: ReturnType<typeof express>,
+  routes: readonly RouteModule[] = [],
+): void {
+  logger.info("Registered Routes:");
+  logger.info("─".repeat(60));
+
   // Sort routes by path for better readability
-  const sortedRoutes = Array.from(routeMap.entries()).sort(([a], [b]) =>
-    a.localeCompare(b),
+  const sortedRoutes = Array.from(collectRoutes(app, routes).entries()).sort(
+    ([a], [b]) => a.localeCompare(b),
   );
 
   // Print routes with their methods
