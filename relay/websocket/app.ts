@@ -1,5 +1,6 @@
 import {
   getSessionForSocket,
+  markClientConnected,
   removeClient,
   removeSocket,
   type Session,
@@ -170,9 +171,15 @@ function notifyHostPendingClient(
 
 /**
  * Presence callbacks so the relay can report client (app) connect/disconnect to
- * central for `/stats`. `onClientLeft` fires whenever the client socket closes —
- * including the cascade when its host disconnects (that path calls the client
- * socket's `close`), so both direct and host-triggered disconnects are counted.
+ * central for `/stats`. `onClientLeft` fires exactly once per socket that had
+ * reported online, on whichever teardown path runs first — `close`, `error`, or
+ * the keepalive sweep terminating a socket that died without a `close` frame.
+ *
+ * Three cases deliberately do NOT fire it: a socket rejected before its
+ * `session:joined` handshake completed (never reported online, so nothing is
+ * owed), a socket displaced by a newer connection for the same clientId (still
+ * online via the replacement), and the cascade when a host drops (reported once
+ * by the host's own teardown via `onClientDropped`).
  */
 export interface AppWebSocketHooks {
   /** Fired when a client (app) joins. Carries the full ClientInfo + the host's
@@ -184,6 +191,25 @@ export interface AppWebSocketHooks {
 
 export function initAppWebSocket(hooks: AppWebSocketHooks = {}) {
   const wsServer = new WebSocketServer({ noServer: true });
+
+  /**
+   * The single teardown path for an app socket, shared by `close` and `error` —
+   * whichever fires first wins, the rest are no-ops. The keepalive sweep needs no
+   * special handling: its `terminate()` emits `close`, which lands here.
+   *
+   */
+  const teardown = (ws: WebSocket) => {
+    const entry = getSessionForSocket(ws);
+    if (entry?.role === "client") {
+      pendingApprovals.delete(entry.clientId);
+    }
+
+    const removed = removeSocket(ws);
+    for (const clientId of removed.clientIds) {
+      hooks.onClientLeft?.(clientId);
+    }
+  };
+
   setupKeepAlive(wsServer, "client");
 
   wsServer.on("connection", (ws) => {
@@ -196,12 +222,16 @@ export function initAppWebSocket(hooks: AppWebSocketHooks = {}) {
         "Something went wrong with this connection: role issue",
       );
       ws.close();
+      teardown(ws);
       return;
     }
 
     const { session, clientId } = entry;
     const clientWithWs = session.clients.get(clientId);
-    if (!clientWithWs || clientWithWs.ws !== ws) {
+    // `markClientConnected` re-checks this socket is still the session's live one
+    // for this clientId and, only then, admits it into the presence set. Both must
+    // hold before the handshake completes.
+    if (!clientWithWs || clientWithWs.ws !== ws || !markClientConnected(ws)) {
       logger.info(
         `Closing app websocket: session info mismatch for hostId=${session.hostId} clientId=${clientId}`,
       );
@@ -210,7 +240,7 @@ export function initAppWebSocket(hooks: AppWebSocketHooks = {}) {
         "Something went wrong with this connection: info issue",
       );
       ws.close();
-      removeSocket(ws);
+      teardown(ws);
       return;
     }
 
@@ -262,24 +292,14 @@ export function initAppWebSocket(hooks: AppWebSocketHooks = {}) {
       logger.info(
         `App websocket closed code=${code} reason=${reason.toString() || "<empty>"}`,
       );
-      const entry = getSessionForSocket(ws);
-      if (entry && entry.role === "client" && entry.clientId) {
-        pendingApprovals.delete(entry.clientId);
-      }
-      removeSocket(ws);
-      // Reported after removeSocket so central's count reflects the teardown.
-      // Uses the clientId captured at connection time (stable for this socket)
-      // rather than re-reading the entry, which removeSocket may have cleared.
-      hooks.onClientLeft?.(clientId);
+      teardown(ws);
     });
 
+    // `error` does not always precede a `close`, so it must tear down too rather
+    // than leaving the client marked online on central forever.
     ws.on("error", (err) => {
       logger.error("App websocket error", err);
-      const entry = getSessionForSocket(ws);
-      if (entry?.role === "client" && entry.clientId) {
-        pendingApprovals.delete(entry.clientId);
-      }
-      removeSocket(ws);
+      teardown(ws);
     });
   });
 

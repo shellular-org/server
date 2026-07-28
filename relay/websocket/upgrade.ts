@@ -38,6 +38,7 @@ const cliHooks: CliWebSocketHooks = {
     captureCliConnection(hostInfo);
   },
   onSessionClosed: (hostId) => reportHostOffline(hostId),
+  onClientDropped: (clientId) => reportClientOffline(clientId),
 };
 
 const cliWsServer = initCliWebSocket(cliHooks);

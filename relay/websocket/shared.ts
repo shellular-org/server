@@ -1,5 +1,4 @@
 import { relayEnv } from "@relay/env";
-import { removeSocket } from "@relay/sessions";
 import { logger } from "@shared/logger";
 import { MsgType, type SessionErrorMsg } from "@shellular/protocol";
 import { nanoid } from "nanoid";
@@ -7,7 +6,7 @@ import type { WebSocket, WebSocketServer } from "ws";
 
 const isDev = relayEnv.NODE_ENV === "dev";
 
-const PING_INTERVAL_MS = 30_000;
+const PING_INTERVAL_MS = 15_000;
 
 function sendSessionErrorMsg(
   ws: WebSocket,
@@ -95,7 +94,6 @@ export function setupKeepAlive(
     for (const ws of wsServer.clients) {
       if (!aliveSet.has(ws)) {
         logger.info(`Terminating unresponsive ${type} websocket (missed pong)`);
-        removeSocket(ws);
         ws.terminate();
         continue;
       }

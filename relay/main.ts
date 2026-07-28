@@ -11,7 +11,7 @@ import {
   endRelayPresenceToCentral,
   initRelayPresenceToCentral,
 } from "./presence";
-import { getActiveHostSessions } from "./sessions";
+import { getActiveHostSessions, getSessionStats } from "./sessions";
 import { initRelayUpgrade } from "./websocket/upgrade";
 
 installProcessErrorHandlers("relay");
@@ -26,6 +26,13 @@ const { app, server } = createBaseApp();
 // reports the live relay fleet.)
 app.get("/health", (_req, res) => {
   res.json({ ok: true });
+});
+
+// This relay's own live counts, straight from the sockets it terminates. Central's
+// /stats aggregates the whole fleet from relay presence reports; this is the
+// per-relay ground truth, so comparing the two shows any presence drift.
+app.get("/stats", (_req, res) => {
+  res.json(getSessionStats());
 });
 
 // Error + 404 handlers must be registered last, after all routes.

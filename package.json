@@ -23,7 +23,7 @@
 	"type": "commonjs",
 	"dependencies": {
 		"@oslojs/encoding": "^1.1.0",
-		"@shellular/protocol": "^0.0.27",
+		"@shellular/protocol": "^0.0.29",
 		"arctic": "^3.7.0",
 		"better-sqlite3": "^12.10.0",
 		"dotenv": "^17.4.1",
@@ -36,7 +36,7 @@
 		"zod": "^4.3.6"
 	},
 	"devDependencies": {
-		"@biomejs/biome": "^2.5.3",
+		"@biomejs/biome": "^2.5.5",
 		"@types/better-sqlite3": "^7.6.13",
 		"@types/cors": "^2.8.19",
 		"@types/express": "^5.0.6",

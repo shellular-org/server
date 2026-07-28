@@ -48,10 +48,37 @@ export interface CliWebSocketHooks {
    *  relay can both report presence (uses `.id`) and capture analytics. */
   onSessionCreated?: (hostInfo: HostInfo) => void;
   onSessionClosed?: (hostId: string) => void;
+  /**
+   * Fired for each app that was attached to a host whose socket just dropped.
+   * Those client sockets are force-closed by the cascade and marked superseded,
+   * so this is the only report of them going offline.
+   */
+  onClientDropped?: (clientId: string) => void;
 }
 
 export function initCliWebSocket(hooks: CliWebSocketHooks = {}) {
   const wsServer = new WebSocketServer({ noServer: true });
+
+  /**
+   * The single teardown path for a host socket, shared by `close` and `error` —
+   * whichever fires first wins and the rest are no-ops, because `removeSocket`
+   * returns nothing to report once the socket is already detached. The keepalive
+   * sweep needs no special handling: its `terminate()` emits `close`, which lands
+   * here like any other disconnect.
+   */
+  const teardown = (ws: WebSocket) => {
+    const removed = removeSocket(ws);
+    if (removed.hostId) {
+      hooks.onSessionClosed?.(removed.hostId);
+    }
+
+    // A host drop cascades to its attached apps; report those too, since their
+    // own sockets are marked superseded and will stay silent.
+    for (const clientId of removed.clientIds) {
+      hooks.onClientDropped?.(clientId);
+    }
+  };
+
   setupKeepAlive(wsServer, "host");
 
   wsServer.on(
@@ -176,18 +203,12 @@ export function initCliWebSocket(hooks: CliWebSocketHooks = {}) {
         relayToApp(ws, msg.data);
       });
 
-      ws.on("close", async () => {
-        // Capture hostId before removeSocket clears the mapping, so the relay can
-        // report the host offline. `session` is the authenticated session for this
-        // socket when set.
-        const closedHostId = session?.hostId;
-        removeSocket(ws);
-        if (closedHostId) {
-          hooks.onSessionClosed?.(closedHostId);
-        }
-      });
+      ws.on("close", () => teardown(ws));
 
-      ws.on("error", () => removeSocket(ws));
+      ws.on("error", (err) => {
+        logger.error("Host websocket error", err);
+        teardown(ws);
+      });
     },
   );
 

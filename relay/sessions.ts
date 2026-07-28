@@ -93,7 +93,6 @@ export function joinSession(
     existingClient.ws.close(code, reason);
   }
 
-  connections.clients.add(clientInfo.clientId);
   session.clients.set(clientInfo.clientId, clientInfoWithWs);
   socketToSession.set(clientWs, {
     session,
@@ -101,6 +100,34 @@ export function joinSession(
     clientId: clientInfo.clientId,
   });
   return session;
+}
+
+/**
+ * Admit a client into the presence set — the point at which it counts as
+ * "connected" for `/stats` and analytics.
+ *
+ * Deliberately separate from `joinSession`: joining only wires up routing state,
+ * and the socket can still be rejected afterwards (host denied it, or another socket
+ * took this clientId) before the `session:joined` handshake is sent. Presence is
+ * recorded only once that handshake actually completes, so relay-local state,
+ * central's `/stats`, and the analytics event all agree on what "connected" means.
+ *
+ * Returns false if the socket is no longer the session's live socket for this
+ * clientId, meaning the caller must reject it rather than complete the handshake.
+ */
+export function markClientConnected(ws: WebSocket): boolean {
+  const entry = socketToSession.get(ws);
+  if (entry?.role !== "client") {
+    return false;
+  }
+
+  const clientInfo = entry.session.clients.get(entry.clientId);
+  if (!clientInfo || clientInfo.ws !== ws) {
+    return false;
+  }
+
+  connections.clients.add(entry.clientId);
+  return true;
 }
 
 export function removeClient(sessionId: string, clientId: string): void {
@@ -156,22 +183,47 @@ export function getSessionForSocket(ws: WebSocket) {
   return socketToSession.get(ws) ?? null;
 }
 
-export function removeSocket(ws: WebSocket) {
+/**
+ * What `removeSocket` actually tore down, so the caller can report the matching
+ * presence-offline events to central. Empty fields mean "nothing to report" —
+ * either the socket was already gone (double teardown) or it was superseded by a
+ * newer connection for the same id.
+ */
+export interface RemovedSocketsResult {
+  /** The host whose session ended, if this was a host socket. */
+  hostId?: string;
+  /**
+   * Clients that went offline: the client itself for a client socket, or the
+   * whole cascade of attached clients when a host socket dropped.
+   */
+  clientIds: string[];
+}
+
+export function removeSocket(ws: WebSocket): RemovedSocketsResult {
+  const removed: RemovedSocketsResult = { clientIds: [] };
+
   const entry = socketToSession.get(ws);
   if (!entry) {
-    return;
+    // Already torn down (e.g. `error` fired then `close`, or the keepalive sweep
+    // ran first). Report nothing so presence isn't double-reported.
+    return removed;
   }
 
+  // remove this socket from the session map
   socketToSession.delete(ws);
 
   if (entry.role === "host") {
-    // Close all WS clients that with host disconnected code
     connections.hosts.delete(entry.session.hostId);
+    removed.hostId = entry.session.hostId;
+
+    // Close all WS clients that with host disconnected code
     for (const [, clientInfo] of entry.session.clients) {
       const { code, reason } = ServerCloseCodeAndReason.HOST_DISCONNECTED;
       clientInfo.ws.close(code, reason);
-      socketToSession.delete(clientInfo.ws);
-      connections.clients.delete(clientInfo.info.clientId);
+      socketToSession.delete(clientInfo.ws); // remove this client ws from the session map
+      if (connections.clients.delete(clientInfo.info.clientId)) {
+        removed.clientIds.push(clientInfo.info.clientId);
+      }
     }
     entry.session.clients.clear();
     sessions.delete(entry.session.id);
@@ -181,7 +233,10 @@ export function removeSocket(ws: WebSocket) {
     const clientInfo = entry.session.clients.get(entry.clientId);
     if (clientInfo && clientInfo.ws === ws) {
       entry.session.clients.delete(entry.clientId);
-      connections.clients.delete(entry.clientId);
+      const wasConnected = connections.clients.delete(entry.clientId);
+      if (wasConnected) {
+        removed.clientIds.push(entry.clientId);
+      }
 
       // Notify host/CLI that client disconnected
       const respMsg: SessionClientLeftMsg = {
@@ -196,4 +251,6 @@ export function removeSocket(ws: WebSocket) {
       );
     }
   }
+
+  return removed;
 }
