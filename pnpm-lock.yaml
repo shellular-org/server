@@ -12,8 +12,8 @@ importers:
         specifier: ^1.1.0
         version: 1.1.0
       '@shellular/protocol':
-        specifier: ^0.0.29
-        version: 0.0.29
+        specifier: ^0.0.31
+        version: 0.0.31
       arctic:
         specifier: ^3.7.0
         version: 3.7.0
@@ -341,8 +341,8 @@ packages:
   '@posthog/types@1.393.0':
     resolution: {integrity: sha512-vzWeEJZ7ERQhFRoQYaP5jzN1JvIu46UJyHXsuv+dTGW2r3sMgREOhNxXLZjmFHwZ8/FOHQoyqqQmXTCXZSfMSg==}
 
-  '@shellular/protocol@0.0.29':
-    resolution: {integrity: sha512-xM+wsbMPgHhoJ8nMPNYiaM10j5UTUeh8T9uu4xMafml7WiROPocxOuJJ2Veh7CUcXpT/SOZMDzfzY8zzozaMRw==}
+  '@shellular/protocol@0.0.31':
+    resolution: {integrity: sha512-Cl/1QwIBAPYp4Wl4VxGBgtuis+2c/BRqcRJdsqrzI9wOpL3ljmKsY5vPH4oXYKztPFM4mzkD+xEY9MJaRUMhBA==}
 
   '@standard-schema/spec@1.1.0':
     resolution: {integrity: sha512-l2aFy5jALhniG5HgqrD6jXLi/rUWrKvqN/qJx6yoJsgKhblVd+iqqU4RCXavm/jPityDo5TCvKMnpjKnOriy0w==}
@@ -404,6 +404,7 @@ packages:
 
   arctic@3.7.0:
     resolution: {integrity: sha512-ZMQ+f6VazDgUJOd+qNV+H7GohNSYal1mVjm5kEaZfE2Ifb7Ss70w+Q7xpJC87qZDkMZIXYf0pTIYZA0OPasSbw==}
+    deprecated: Package no longer supported. Contact Support at https://www.npmjs.com/support for more info.
 
   asynckit@0.4.0:
     resolution: {integrity: sha512-Oei9OH4tRh0YqU3GxhX79dM/mwVgvbZJaSNaRk+bshkj0S5cfHcgYakreBjrHwatXKbz+IoIdYLxrKim2MjW0Q==}
@@ -1156,7 +1157,7 @@ snapshots:
 
   '@posthog/types@1.393.0': {}
 
-  '@shellular/protocol@0.0.29':
+  '@shellular/protocol@0.0.31':
     dependencies:
       '@agentclientprotocol/sdk': 1.3.0(zod@4.3.6)
       zod: 4.3.6
