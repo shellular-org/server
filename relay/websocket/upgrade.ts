@@ -143,7 +143,7 @@ async function handleAppUpgrade(
   const clientInfo = await verifyAppWebSocketToken(authParsed.data.wsToken);
   if (!clientInfo) {
     logger.warn("Rejecting app websocket: invalid or expired wsToken");
-    rejectUpgrade(socket, 403);
+    rejectUpgrade(socket, 401);
     return;
   }
 

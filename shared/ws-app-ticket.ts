@@ -5,7 +5,9 @@ import {
 
 import { createToken, verifyToken } from "./jwt";
 
-const APP_WEBSOCKET_TOKEN_TTL_SECONDS = 30;
+// The app reuses one ticket across a whole reconnect run rather than minting
+// per attempt — this TTL is about avoiding needless mints, not correctness.
+const APP_WEBSOCKET_TOKEN_TTL_SECONDS = 120;
 
 export async function createAppWebSocketToken(
   clientInfo: AuthedClientInfo,
