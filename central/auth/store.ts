@@ -7,7 +7,7 @@ import {
 import { nanoid } from "nanoid";
 import { createToken, hashToken } from "./crypto";
 
-export type AuthProvider = "google" | "github" | "apple";
+export type AuthProvider = "google" | "github" | "apple" | "dev";
 
 export type AuthLinkedAccount = {
   provider: AuthProvider;

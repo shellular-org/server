@@ -30,6 +30,14 @@ const envSchema = sharedEnvSchema.extend({
   APPLE_CLIENT_ID: z.string().optional(),
   APPLE_TEAM_ID: z.string().optional(),
   APPLE_KEY_ID: z.string().optional(),
+  /**
+   * Enables the `dev` sign-in provider, which signs in as this address without
+   * contacting any external identity provider. Ignored unless NODE_ENV is
+   * `dev`, so setting it on a production instance does nothing.
+   */
+  DEV_AUTH_EMAIL: z.email().optional(),
+  /** Display name for the `dev` provider's user. */
+  DEV_AUTH_NAME: z.string().optional(),
 });
 
 export const env = envSchema.parse(process.env);

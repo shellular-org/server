@@ -21,6 +21,14 @@ Provider settings:
 
 For Apple, the private key is the PKCS#8 `.p8` file from Apple Developer. Place it at `server/apple_key.p8`; this file is ignored by git and read directly by the server.
 
+### Local development without an OAuth application
+
+Registering a Google, GitHub or Apple application is a prerequisite for signing in at all, which makes a fresh checkout impossible to run end to end. For that case there is a fourth provider, `dev`.
+
+Set `DEV_AUTH_EMAIL` (and optionally `DEV_AUTH_NAME`) and a `dev` entry appears in `GET /auth/providers`. Choosing it signs you in as that address: no external identity provider is contacted, the "authorization URL" is the server's own callback, and everything after the callback (single-use state, exchange codes, browser cookies, deep links) is the same code path the real providers take. The account is upserted by email like any other, so it behaves as a normal user afterwards.
+
+Two independent gates keep it out of production. It is enabled only when `NODE_ENV` is `dev`, which the `central:start` script hardcodes to `prod`, and only when `DEV_AUTH_EMAIL` is set. While disabled it is omitted from `GET /auth/providers` entirely, so a production response is unchanged. Note that `NODE_ENV=dev` already relaxes host verification, CORS and the trusted-web-origin check, so an instance running in that mode was never safe to expose; this provider does not widen that.
+
 Provider redirect URLs to register:
 
 - Google: `{AUTH_PUBLIC_BASE_URL}/auth/oauth/google/callback`
