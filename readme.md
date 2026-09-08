@@ -62,6 +62,8 @@ pnpm run relay:pm2:restart
 
 See [docs/oauth-flow.md](docs/oauth-flow.md) for provider setup, token lifecycle, and the app/WebSocket authentication flow.
 
+To run a checkout end to end without registering an OAuth application, set `DEV_AUTH_EMAIL` in `.env`. A `dev` provider then appears and signs you in as that address. It is ignored unless `NODE_ENV` is `dev`.
+
 ## App WebSocket Authentication
 
 The app no longer sends access tokens or device metadata in the `/app` WebSocket URL. Instead:

@@ -11,8 +11,14 @@ import {
   saveLoginState,
 } from "./store";
 
-const PROVIDERS = ["google", "github", "apple"] as const;
+const PROVIDERS = ["google", "github", "apple", "dev"] as const;
 const APPLE_PRIVATE_KEY_FILE = "apple_key.p8";
+/**
+ * Placeholder in the `code` slot of the dev provider's callback. The dev flow
+ * carries no provider code, but the callback route requires a non-empty one,
+ * and the value that actually matters is the single-use `state`.
+ */
+const DEV_AUTHORIZATION_CODE = "dev";
 
 type ProviderStatus = {
   id: AuthProvider;
@@ -28,7 +34,12 @@ type AppleUser = {
 };
 
 export function listProviders(): ProviderStatus[] {
-  return PROVIDERS.map((id) => ({ id, enabled: isProviderEnabled(id) }));
+  return PROVIDERS.map((id) => ({ id, enabled: isProviderEnabled(id) })).filter(
+    // The dev provider is an artefact of a local checkout, not a sign-in option
+    // users should ever hear about. Omitting it while disabled keeps this
+    // response byte-identical to what a production instance returned before.
+    (provider) => provider.id !== "dev" || provider.enabled,
+  );
 }
 
 export function isProviderEnabled(provider: AuthProvider): boolean {
@@ -44,6 +55,11 @@ export function isProviderEnabled(provider: AuthProvider): boolean {
           env.APPLE_KEY_ID &&
           hasApplePrivateKey(),
       );
+    case "dev":
+      // Two independent gates. NODE_ENV is set by the start script rather than
+      // by .env (`central:start` hardcodes prod), so a production instance
+      // cannot switch this on through configuration alone.
+      return env.NODE_ENV === "dev" && Boolean(env.DEV_AUTH_EMAIL);
   }
 }
 
@@ -83,6 +99,22 @@ function createOAuthAuthorizationUrl(
 ): string {
   ensureProviderEnabled(provider);
   const state = arctic.generateState();
+
+  if (provider === "dev") {
+    saveLoginState(state, provider, {
+      callbackUrl: options.callbackUrl,
+      purpose: options.purpose,
+      userId: options.userId,
+    });
+    // There is no external authorization server to visit, so the
+    // "authorization URL" is our own callback. Everything downstream of the
+    // callback (state consumption, exchange codes, browser cookies, deep
+    // links) is then the same code path every real provider takes.
+    const url = new URL(callbackUrl("dev"));
+    url.searchParams.set("code", DEV_AUTHORIZATION_CODE);
+    url.searchParams.set("state", state);
+    return url.toString();
+  }
 
   if (provider === "google") {
     const codeVerifier = arctic.generateCodeVerifier();
@@ -130,6 +162,23 @@ export async function getProfileFromCallback(
 ): Promise<ProviderCallbackResult> {
   ensureProviderEnabled(provider);
   const loginState = consumeLoginState(state, provider);
+
+  if (provider === "dev") {
+    const email = required(env.DEV_AUTH_EMAIL, "DEV_AUTH_EMAIL");
+    return {
+      loginState,
+      profile: {
+        provider,
+        // Derived from the address so that changing DEV_AUTH_EMAIL yields a
+        // different account rather than renaming the existing one.
+        providerAccountId: `dev:${email.toLowerCase()}`,
+        email,
+        emailVerified: true,
+        name: env.DEV_AUTH_NAME ?? "Local Developer",
+        avatarUrl: null,
+      },
+    };
+  }
 
   if (provider === "google") {
     if (!loginState.codeVerifier) {
