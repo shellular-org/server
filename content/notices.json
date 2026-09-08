@@ -1,10 +1,3 @@
 {
-	"notices": [
-		{
-			"id": "notice-pLF7WshhEk",
-			"title": "Improved terminal performance",
-			"body": "We've added relay servers in the US and Europe to reduce latency, which means terminals will now be faster. Update to CLI >=0.0.47 and App >=0.0.36 to experience the improvement.",
-			"createdAt": "2026-07-19T05:50:43.903Z"
-		}
-	]
+	"notices": []
 }
